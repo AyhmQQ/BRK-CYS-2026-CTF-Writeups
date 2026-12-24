@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../assets/wildflower.svg" width="100%" alt="Wildflower’s Fading Echoes. A five-petal flower drawn by multiplying by 1728"></a>
+
 # Wildflower’s Fading Echoes — BRK-CYS 2026
 
 ## Challenge Information

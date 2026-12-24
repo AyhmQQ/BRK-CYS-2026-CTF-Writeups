@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../assets/gaussian-silence.svg" width="100%" alt="The Gaussian Silence. A shifted copy of the Gaussian primes slides into line"></a>
+
 # The Gaussian Silence: Transcendental Shift — BRK-CYS 2026
 
 ## 🧠 Challenge Information
