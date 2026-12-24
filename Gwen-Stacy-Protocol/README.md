@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="../assets/gwen-stacy-protocol.svg" width="100%" alt="The Gwen Stacy Protocol. A thread drops from a web and snaps"></a>
+
 # The Gwen Stacy Protocol — BRK-CYS 2026
 
 ## 🧠 Challenge Information
