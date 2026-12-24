@@ -1,4 +1,4 @@
-<a href="../README.md"><img src="../assets/wildflower.svg" width="100%" alt="Wildflower’s Fading Echoes. A five-petal flower drawn by multiplying by 1728"></a>
+<a href="../README.md"><img src="../assets/wildflower.svg" width="100%" alt="Wildflower’s Fading Echoes. A wanderer stands in a field of swaying wildflowers and lets petals go on the wind"></a>
 
 # Wildflower’s Fading Echoes — BRK-CYS 2026
 
@@ -22,7 +22,7 @@ In the garden of Billie Eilish, where the flowers of Wildflower bloom, the secre
 The challenge provides only three values:
 
 ```text
-Field (p): 6864797660130609714981900799081393217269435300143305409394463459185543183397
+Field (p): 6864797660130609714981900799081393217269435300143305409394463459185543183397656052122559640661454554977296311391480858037121987999716643812574028291115057151
 Starting Wildflower (j0): 1728
 Target Root (j1): 1556624166204933151995134940131592904797968101661905303881796534990155466655258968419640796132508747873108491950984979468271331142331385510439881031690688419
 ```
@@ -117,42 +117,45 @@ Once that is understood, the path to the solution becomes clear.
 
 ### 4. Needs specialized tooling
 
-Solving DLP over such large values is not something you do manually or with plain Python shortcuts.
-This is where **SageMath** becomes the right tool. 
+A 521-bit discrete logarithm is out of reach for a generic algorithm.
+The way in is the structure of the group itself: `p − 1` has to be examined before anything is run.
 
 ---
 
-## Step 4 — Solving the DLP with SageMath
+## Step 4 — Solving the DLP with Pohlig–Hellman
 
-Now that the challenge has been reduced to a discrete logarithm problem, we can use SageMath.
-
-### SageMath Solver
-
-```python
-p = 6864797660130609714981900799081393217269435300143305409394463459185543183397
-j0 = 1728
-j1 = 1556624166204933151995134940131592904797968101661905303881796534990155466655258968419640796132508747873108491950984979468271331142331385510439881031690688419
-
-Fp = GF(p)
-
-# Solve the discrete logarithm
-secret_path_int = Fp(j1).log(Fp(j0))
-print(f"Secret Path (integer): {secret_path_int}")
-```
-
-### What this does
-
-* `GF(p)` creates the finite field
-* `Fp(j0)` and `Fp(j1)` treat the values as field elements
-* `.log()` computes the discrete logarithm
-
-In other words, SageMath searches for the exponent `x` such that:
+The prime is the Mersenne prime `p = 2^521 − 1`. The order of the group is
 
 ```text
-j0^x ≡ j1 (mod p)
+p − 1 = 2 · (2^520 − 1)
 ```
 
-and returns that exponent as an integer. 
+and `2^520 − 1` splits into many small primes, because 520 has many divisors.
+Its factors below 2^40 multiply to a **341-bit** number:
+
+```text
+2 · 3 · 5² · 11 · 17 · 31 · 41 · 53 · 131 · 157 · 521 · 1613 · 2731 · 8191 · 42641 ·
+51481 · 61681 · 409891 · 858001 · 5746001 · 7623851 · 34110701 · 308761441 ·
+2400573761 · 65427463921
+```
+
+The flag is 38 bytes, so `x` is only 304 bits long. That means we never need the
+large factors of `p − 1`:
+
+1. For each small prime power `q^e`, raise both sides to `(p − 1) / q^e`. This moves
+   the problem into a subgroup of order `q^e`.
+2. Solve the logarithm there with baby-step giant-step. The largest `q` is 36 bits,
+   so each search is about 2^18 steps.
+3. Combine the answers with the Chinese remainder theorem. This gives `x` modulo a
+   339-bit number, which is larger than `x`, so the result is `x` itself.
+
+This is the **Pohlig–Hellman** algorithm. The complete solver is in
+[`solve.sage`](./solve.sage). It runs in SageMath or in plain Python 3, and finishes in
+under a second.
+
+> **Note:** earlier versions of this writeup showed only the first 76 digits of `p`
+> (`6864797660…3397`). With that number the equation has no solution. The full prime
+> is `2^521 − 1`.
 
 ---
 
@@ -185,23 +188,13 @@ This reconstructs the original string flag from the integer.
 
 ## Full Solve Script
 
-You can place this in `solve.sage`:
+The complete solver is [`solve.sage`](./solve.sage):
 
-```python
-p = 6864797660130609714981900799081393217269435300143305409394463459185543183397
-j0 = 1728
-j1 = 1556624166204933151995134940131592904797968101661905303881796534990155466655258968419640796132508747873108491950984979468271331142331385510439881031690688419
-
-Fp = GF(p)
-
-# Solve the discrete logarithm
-secret_path_int = Fp(j1).log(Fp(j0))
-print(f"[+] Secret Path (integer): {secret_path_int}")
-
-from Crypto.Util.number import long_to_bytes
-
-flag = long_to_bytes(secret_path_int).decode()
-print(f"[+] Flag: {flag}")
+```text
+$ python3 solve.sage
+[*] Solving the discrete logarithm with Pohlig-Hellman...
+[+] x is known modulo a 339-bit number
+[+] Flag: BRKCYS{The_song_Wildflower_won_Grammy}
 ```
 
 ---
@@ -227,7 +220,7 @@ j1 = j0^x mod p
 ```
 
 4. Recognize that this is a **Discrete Logarithm Problem**
-5. Use **SageMath** to recover `x`
+5. Use **Pohlig–Hellman** on the small prime factors of `p − 1` to recover `x`
 6. Convert `x` back from integer to bytes
 7. Recover the flag
 
