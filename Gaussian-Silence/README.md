@@ -1,4 +1,4 @@
-<a href="../README.md"><img src="../assets/gaussian-silence.svg" width="100%" alt="The Gaussian Silence. A shifted copy of the Gaussian primes slides into line"></a>
+<a href="../README.md"><img src="../assets/gaussian-silence.svg" width="100%" alt="The Gaussian Silence. A little AI robot watches a shifted copy of the Gaussian primes slide into line, and fails"></a>
 
 # The Gaussian Silence: Transcendental Shift — BRK-CYS 2026
 
@@ -108,29 +108,31 @@ Use them to extract structure.
 
 ### Step 2 — Build Lattice
 
-Compute ratios:
+Write each public key as `pk_i = k_i · z + e_i`, where `e_i = 2r_i + shift·(1 + i)` is tiny.
+Then, for every pair of keys,
 
 ```
-ratio = sample / reference
+k0 · pk_i − k_i · pk_0 = k0 · e_i − k_i · e_0
 ```
 
-These are close to Gaussian integers.
+is small too: about 2^2178, while each key is about 2^4096. Build a lattice whose
+short vectors are exactly these combinations. Every value is a Gaussian integer
+`a + bi`, so each one takes two integer coordinates, kept as exact integers.
+Floating point would overflow on numbers this size.
 
 ---
 
 ### Step 3 — Apply LLL
 
-Build a lattice using scaled ratios and run:
+Four extra keys are enough. With them the lattice has dimension 10, and LLL
+finishes in a fraction of a second:
 
 ```
-LLL reduction
+LLL reduction → shortest vector = (k0 · 2^130, …)
 ```
 
-This reveals an approximation of:
-
-```
-k0 → then recover z
-```
+LLL can return `k0` multiplied by a unit (1, i, −1 or −i). The generator made both
+parts of `z` positive, so the solver turns `z` until they are.
 
 ---
 
@@ -174,70 +176,83 @@ Convert bits → bytes → string
 
 ## 🧪 Full Solver (SageMath)
 
+This is [`solution_v2.sage`](./solution_v2.sage). Run it next to `output_v2.txt`.
+
 ```python
+# The Gaussian Silence: Transcendental Shift - solver (SageMath)
+# Run it next to output_v2.txt:  sage solution_v2.sage
+#
+# Every value is a Gaussian integer a + bi, kept as an exact pair (a, b).
+# Each public key is  pk = k*z + e  with e = 2r + shift*(1 + i), and e is
+# tiny next to k*z. LLL finds k0 from the simultaneous approximation
+#   k0*pk_i - k_i*pk_0 = small   (i = 1..t).
 import ast
 
-def solve_v2():
-    with open("output_v2.txt", "r") as f:
-        content = f.read()
+def mul(a, b):
+    return (a[0]*b[0] - a[1]*b[1], a[0]*b[1] + a[1]*b[0])
 
-    parts = content.split("Ciphertexts (Encrypted Flag Bits):")
-    pks = [ast.literal_eval(l.strip()) for l in parts[0].split("\n")[1:] if l.strip()]
-    cts = [ast.literal_eval(l.strip()) for l in parts[1].split("\n") if l.strip()]
+def rdiv(x, n):
+    """x / n rounded to the nearest integer (n > 0)."""
+    return (2*x + n) // (2*n)
 
-    x0 = complex(pks[0][0], pks[0][1])
-    samples = [complex(p[0], p[1]) for p in pks[1:16]]
+def gdiv(a, b):
+    """a / b rounded to the nearest Gaussian integer."""
+    n = b[0]**2 + b[1]**2
+    t = mul(a, (b[0], -b[1]))
+    return (rdiv(t[0], n), rdiv(t[1], n))
 
-    n, scale = len(samples), 2**2500
-    dim = 2 + 2*n
+with open("output_v2.txt") as f:
+    keys, cts = f.read().split("Ciphertexts (Encrypted Flag Bits):")
+pks = [ast.literal_eval(l) for l in keys.splitlines()[1:] if l.strip()]
+cts = [ast.literal_eval(l) for l in cts.splitlines() if l.strip()]
 
-    L = Matrix(ZZ, dim, dim)
-    L[0, 0], L[1, 1] = 1, 1
+# 1. Lattice: rows for k0 and i*k0, then rows for k_i and i*k_i.
+t = 4                       # four extra keys are enough for 2048-bit z
+R = 2**130                  # size of the error terms
+dim = 2 + 2*t
+rows = []
+for u in ((1, 0), (0, 1)):
+    row = [u[0]*R, u[1]*R]
+    for pk in pks[1:t+1]:
+        row += list(mul(u, pk))
+    rows.append(row)
+for i in range(t):
+    for u in ((1, 0), (0, 1)):
+        row = [0]*dim
+        v = mul(u, pks[0])
+        row[2 + 2*i], row[3 + 2*i] = -v[0], -v[1]
+        rows.append(row)
 
-    for i in range(n):
-        ratio = samples[i] / x0
-        A = int(round(ratio.real * scale))
-        B = int(round(ratio.imag * scale))
+print("[*] Running LLL (dimension %d)..." % dim)
+B = Matrix(ZZ, rows).LLL()
+k0 = next((int(r[0]) // R, int(r[1]) // R) for r in B if r[0] or r[1])
 
-        L[0, 2+2*i] = A
-        L[1, 2+2*i] = -B
-        L[0, 2+2*i+1] = B
-        L[1, 2+2*i+1] = A
+# 2. z is pk0 / k0. LLL can return k0 times a unit (1, i, -1, -i),
+#    so turn z until both parts are positive, as the generator made them.
+z = gdiv(pks[0], k0)
+while not (z[0] > 0 and z[1] > 0):
+    z = mul(z, (0, 1))
+print("[*] Recovered z (%d and %d bits)" % (int(z[0]).bit_length(), int(z[1]).bit_length()))
 
-        L[2+2*i, 2+2*i] = -scale
-        L[2+2*i+1, 2+2*i+1] = -scale
+# 3. The hidden shift, then every bit: remove the shift, divide by z,
+#    and the real part of what is left is 2r + m.
+shift = z[0] % 5 + z[1] % 7
+print("[*] Hidden shift:", shift)
+for pk in pks:
+    c = (pk[0] - shift, pk[1] - shift)
+    k = gdiv(c, z)
+    w = mul(k, z)
+    assert (c[0] - w[0]) % 2 == 0, "a public key did not decrypt to 0"
 
-    basis = L.LLL()
+bits = ""
+for c in cts:
+    c = (c[0] - shift, c[1] - shift)
+    k = gdiv(c, z)
+    w = mul(k, z)
+    bits += str(int((c[0] - w[0]) % 2))
 
-    k0 = complex(basis[0][0], basis[0][1])
-    z_approx = x0 / k0
-
-    z_re = round(z_approx.real)
-    z_im = round(z_approx.imag)
-
-    shift = (z_re % 5) + (z_im % 7)
-
-    flag_bits = ""
-    norm_z = z_re**2 + z_im**2
-
-    for c_re, c_im in cts:
-        c_s_re = c_re - shift
-        c_s_im = c_im - shift
-
-        k_re = round((c_s_re * z_re + c_s_im * z_im) / norm_z)
-        k_im = round((c_s_im * z_re - c_s_re * z_im) / norm_z)
-
-        m = (c_re - (k_re * z_re - k_im * z_im) - shift) % 2
-        flag_bits += str(int(m))
-
-    flag = "".join(
-        chr(int(flag_bits[i:i+8], 2))
-        for i in range(0, len(flag_bits), 8)
-    )
-
-    print(flag)
-
-solve_v2()
+flag = "".join(chr(int(bits[i:i+8], 2)) for i in range(0, len(bits), 8))
+print("[+] Flag:", flag)
 ```
 
 ---

@@ -1,4 +1,4 @@
-<a href="../README.md"><img src="../assets/gwen-stacy-protocol.svg" width="100%" alt="The Gwen Stacy Protocol. A thread drops from a web and snaps"></a>
+<a href="../README.md"><img src="../assets/gwen-stacy-protocol.svg" width="100%" alt="The Gwen Stacy Protocol. A glowing thread between two figures on night rooftops snaps, and one of them is left alone"></a>
 
 # The Gwen Stacy Protocol — BRK-CYS 2026
 
